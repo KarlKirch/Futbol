@@ -8526,7 +8526,7 @@ function liveGameHtml(match, state) {
   const finished = !!state?.finished;
   const homeLogo = match.home_logo_url ? '<img class="live-team-logo" src="' + esc(match.home_logo_url) + '" alt="">' : '';
   const awayLogo = match.away_logo_url ? '<img class="live-team-logo" src="' + esc(match.away_logo_url) + '" alt="">' : '';
-  return '<div class="live-game-card">' +
+  return '<div class="live-game-card" data-match-id="' + esc(match.id) + '">' +
     '<div class="live-game-top"><span class="live-status-pill ' + (finished ? 'finished' : '') + '">' +
       (finished ? '' : '<span class="live-status-dot"></span>') + esc(liveStatusText(state)) + '</span>' +
       '<span class="live-game-round">' + esc(roundLabel(match)) + '</span></div>' +
@@ -9067,6 +9067,62 @@ renderPlayerSummary = function() {
   __rulesShareBaseRenderPlayerSummary();
   moveShareCardToRules();
 };
+
+// Keep each match panel's state through live, lineup and full-page refreshes.
+(function preserveMatchPanels() {
+  const panelTypes = ['live-events', 'match-lineups-details', 'prediction-comparison'];
+  const selector = panelTypes.map(type => '#games details.' + type).join(',');
+  const panelState = new Map();
+  let renderDepth = 0;
+
+  function panelKey(panel) {
+    const card = panel.closest('[data-match-id]');
+    const type = panelTypes.find(type => panel.classList.contains(type));
+    if (!card || !type) return null;
+    const location = panel.closest('.live-game-card') ? 'live' : 'match';
+    return JSON.stringify([location, card.dataset.matchId, type]);
+  }
+
+  function capturePanels() {
+    document.querySelectorAll(selector).forEach(panel => {
+      const key = panelKey(panel);
+      if (key) panelState.set(key, panel.open);
+    });
+  }
+
+  function restorePanels() {
+    document.querySelectorAll(selector).forEach(panel => {
+      const key = panelKey(panel);
+      if (panelState.has(key)) panel.open = panelState.get(key);
+    });
+  }
+
+  // toggle is queued by the browser; detached panels must not overwrite new ones.
+  document.addEventListener('toggle', event => {
+    const panel = event.target;
+    if (!(panel instanceof Element) || !panel.isConnected || !panel.matches(selector)) return;
+    const key = panelKey(panel);
+    if (key) panelState.set(key, panel.open);
+  }, true);
+
+  function preserveDuring(render) {
+    return function() {
+      // Nested renderers see partly rebuilt DOM, so only capture at the outer edge.
+      if (renderDepth === 0) capturePanels();
+      renderDepth += 1;
+      try {
+        return render.apply(this, arguments);
+      } finally {
+        renderDepth -= 1;
+        if (renderDepth === 0) restorePanels();
+      }
+    };
+  }
+
+  renderGames = preserveDuring(renderGames);
+  renderLiveMatchCenter = preserveDuring(renderLiveMatchCenter);
+  decorateMatchCardsWithLineups = preserveDuring(decorateMatchCardsWithLineups);
+})();
 
 init();
 
