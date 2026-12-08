@@ -512,7 +512,6 @@
 
   function installChat() {
     ensureChatUI();
-    startReliableChatPresence();
     renderChatNotificationPanel();
     window.setTimeout(refreshChatNotificationState, 1800);
     if (typeof showTab === 'function' && !window.__futbolChatWrapped) {
